@@ -1,0 +1,1583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Earth Climate Monitor — 3D Global Warming Simulation (1880–2026)</title>
+
+  <!-- Tailwind CSS for responsive layout and glassmorphic UI -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono for crisp telemetry typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    :root {
+      --glass-bg: rgba(10, 16, 28, 0.68);
+      --glass-border: rgba(148, 163, 184, 0.2);
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #030712;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Fullscreen 3D Canvas Container */
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      cursor: grab;
+    }
+
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    /* Glassmorphic Panel Styling */
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Custom Range Slider for Timeline */
+    input[type="range"].timeline-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #38bdf8 0%, #fbbf24 65%, #ef4444 100%);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].timeline-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid #f97316;
+      box-shadow: 0 0 12px rgba(249, 115, 22, 0.85);
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"].timeline-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    input[type="range"].timeline-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid #f97316;
+      box-shadow: 0 0 12px rgba(249, 115, 22, 0.85);
+      cursor: pointer;
+    }
+
+    /* Toggle Pill Buttons */
+    .layer-pill {
+      transition: all 0.2s ease;
+    }
+    .layer-pill.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.65);
+      color: #e0f2fe;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+    }
+    .layer-pill.inactive {
+      background: rgba(15, 23, 42, 0.55);
+      border-color: rgba(148, 163, 184, 0.2);
+      color: #94a3b8;
+    }
+
+    /* Hotspot Tooltip */
+    #hotspot-tooltip {
+      position: fixed;
+      z-index: 40;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate(-50%, -115%);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      max-width: 260px;
+    }
+    #hotspot-tooltip.visible {
+      opacity: 1;
+      transform: translate(-50%, -125%);
+    }
+
+    /* Custom Scrollbar for right HUD on short screens */
+    .hud-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .hud-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .hud-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+      border-radius: 999px;
+    }
+
+    /* Pulse animation for 1.5C breach badge */
+    @keyframes softPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+    .animate-soft-pulse {
+      animation: softPulse 1.8s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D WebGL Canvas Container -->
+  <div id="canvas-container" aria-label="Interactive 3D Earth Global Warming Simulation"></div>
+
+  <!-- Floating Tooltip for Climate Hotspots -->
+  <div id="hotspot-tooltip" class="glass-panel rounded-xl px-3.5 py-2.5 text-xs">
+    <div class="flex items-center gap-2 mb-1">
+      <span id="tooltip-dot" class="w-2 h-2 rounded-full bg-red-500"></span>
+      <span id="tooltip-title" class="font-semibold text-white tracking-wide">Hotspot</span>
+    </div>
+    <p id="tooltip-desc" class="text-slate-300 leading-relaxed"></p>
+    <div id="tooltip-era" class="mt-1.5 text-[10px] font-mono-num text-amber-300 uppercase tracking-wider"></div>
+  </div>
+
+  <!-- TOP-LEFT HEADER -->
+  <header class="fixed top-4 left-4 z-20 pointer-events-none max-w-[calc(100vw-5rem)] sm:max-w-sm">
+    <div class="glass-panel rounded-2xl px-4 py-3 pointer-events-auto">
+      <div class="flex items-center gap-2.5">
+        <div class="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8]" id="header-dot"></div>
+        <h1 class="text-sm sm:text-base font-bold tracking-wider text-white uppercase">
+          Earth Climate Monitor
+        </h1>
+      </div>
+      <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">
+        3D Global Warming Simulation (1880–2026)
+      </p>
+      <div class="mt-2.5 flex items-center gap-2">
+        <span id="status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-sky-500/20 text-sky-300 border border-sky-400/30">
+          PRE-INDUSTRIAL BASELINE
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- MOBILE / COMPACT HUD TOGGLE BUTTON -->
+  <button
+    id="hud-toggle-btn"
+    type="button"
+    class="fixed top-4 right-4 z-30 glass-panel rounded-xl p-2.5 text-slate-200 hover:text-white hover:border-sky-400/50 transition lg:hidden"
+    aria-label="Toggle Telemetry Panel"
+    title="Toggle Telemetry Panel"
+  >
+    <svg id="hud-toggle-icon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+  </button>
+
+  <!-- RIGHT TELEMETRY PANEL -->
+  <aside
+    id="telemetry-panel"
+    class="fixed top-16 lg:top-4 right-4 z-20 w-[calc(100vw-2rem)] max-w-xs sm:w-80 max-h-[calc(100vh-12rem)] lg:max-h-[calc(100vh-8.5rem)] overflow-y-auto hud-scroll glass-panel rounded-2xl p-4 space-y-3 transition-all duration-300 translate-x-[120%] lg:translate-x-0"
+  >
+    <!-- Temperature Anomaly Card -->
+    <div class="bg-slate-900/60 border border-slate-700/50 rounded-xl p-3">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Temp Anomaly</span>
+        <span id="paris-warning" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-500/25 text-red-300 border border-red-500/50 animate-soft-pulse">
+          &gt; 1.5°C PARIS LIMIT
+        </span>
+      </div>
+      <div class="flex items-baseline justify-between mt-1">
+        <span id="val-temp" class="text-2xl font-bold font-mono-num text-sky-300">+0.02°C</span>
+        <span class="text-[10px] text-slate-400">vs 1850–1900</span>
+      </div>
+      <!-- Dynamic Color Bar -->
+      <div class="w-full h-2 bg-slate-800 rounded-full mt-2 overflow-hidden relative">
+        <!-- 1.5C marker line at ~83% of 1.8C scale -->
+        <div class="absolute top-0 bottom-0 left-[83.3%] w-0.5 bg-white/70 z-10" title="1.5°C Paris Threshold"></div>
+        <div id="bar-temp" class="h-full rounded-full transition-all duration-150 bg-sky-400" style="width: 5%;"></div>
+      </div>
+    </div>
+
+    <!-- 3-Metric Compact Grid -->
+    <div class="grid grid-cols-3 gap-2">
+      <!-- CO2 -->
+      <div class="bg-slate-900/60 border border-slate-700/50 rounded-xl p-2.5">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">CO₂</div>
+        <div id="val-co2" class="text-sm sm:text-base font-bold font-mono-num text-amber-300 mt-0.5">290</div>
+        <div class="text-[10px] text-slate-500">ppm</div>
+      </div>
+      <!-- Sea Level -->
+      <div class="bg-slate-900/60 border border-slate-700/50 rounded-xl p-2.5">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Sea Level</div>
+        <div id="val-sea" class="text-sm sm:text-base font-bold font-mono-num text-cyan-300 mt-0.5">+0.0</div>
+        <div class="text-[10px] text-slate-500">cm</div>
+      </div>
+      <!-- Arctic Ice -->
+      <div class="bg-slate-900/60 border border-slate-700/50 rounded-xl p-2.5">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Arctic Ice</div>
+        <div id="val-ice" class="text-sm sm:text-base font-bold font-mono-num text-blue-200 mt-0.5">7.9</div>
+        <div class="text-[10px] text-slate-500">M km²</div>
+      </div>
+    </div>
+
+    <!-- Live Mini Temperature Anomaly Graph (1880–2026) -->
+    <div class="bg-slate-900/60 border border-slate-700/50 rounded-xl p-3">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Global Warming Curve</span>
+        <span class="text-[10px] font-mono-num text-slate-400">1880–2026</span>
+      </div>
+      <svg id="temp-chart" viewBox="0 0 260 88" class="w-full h-22 overflow-visible">
+        <defs>
+          <linearGradient id="tempLineGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+            <stop offset="0%" stop-color="#38bdf8" />
+            <stop offset="55%" stop-color="#fbbf24" />
+            <stop offset="100%" stop-color="#ef4444" />
+          </linearGradient>
+          <linearGradient id="tempAreaGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#ef4444" stop-opacity="0.32" />
+            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02" />
+          </linearGradient>
+        </defs>
+        <!-- Baseline 0°C -->
+        <line x1="0" y1="74" x2="260" y2="74" stroke="rgba(148,163,184,0.25)" stroke-width="1" />
+        <!-- 1.5°C Paris Agreement Reference Line -->
+        <line x1="0" y1="14" x2="260" y2="14" stroke="rgba(239,68,68,0.65)" stroke-width="1" stroke-dasharray="4 3" />
+        <text x="258" y="11" text-anchor="end" fill="#fca5a5" font-size="8" font-family="JetBrains Mono">+1.5°C</text>
+        <text x="258" y="71" text-anchor="end" fill="#94a3b8" font-size="8" font-family="JetBrains Mono">0.0°C</text>
+
+        <!-- Area & Line Paths populated by JS -->
+        <path id="chart-area" fill="url(#tempAreaGrad)" d="" />
+        <path id="chart-line" fill="none" stroke="url(#tempLineGrad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="" />
+
+        <!-- Active Year Vertical Guide & Moving Dot -->
+        <line id="chart-guide" x1="0" y1="0" x2="0" y2="82" stroke="rgba(255,255,255,0.35)" stroke-width="1" />
+        <circle id="chart-dot" cx="0" cy="74" r="4.5" fill="#ffffff" stroke="#ef4444" stroke-width="2" />
+      </svg>
+    </div>
+
+    <!-- Contextual Milestone Callout -->
+    <div class="bg-slate-900/60 border border-slate-700/50 rounded-xl p-3">
+      <div class="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-sky-300 font-semibold">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M12 2a10 10 0 100 20 10 10 0 000-20z" />
+        </svg>
+        <span id="milestone-era">Historical Context</span>
+      </div>
+      <p id="milestone-text" class="text-xs text-slate-300 mt-1 leading-relaxed">
+        Early industrial era. Global temperatures hover near the 1850–1900 baseline with stable polar ice caps.
+      </p>
+    </div>
+  </aside>
+
+  <!-- BOTTOM TIMELINE & LAYER CONTROLS -->
+  <footer class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 w-[calc(100vw-2rem)] max-w-4xl">
+    <div class="glass-panel rounded-2xl px-4 py-3 space-y-2.5">
+      <!-- Top Row: Playback, Prominent Year, Scrubber, Speed -->
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-3">
+        <!-- Play / Pause & Reset -->
+        <div class="flex items-center gap-1.5">
+          <button
+            id="btn-play"
+            type="button"
+            class="flex items-center justify-center w-9 h-9 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold transition shadow-lg shadow-sky-500/25"
+            title="Play / Pause Simulation"
+            aria-label="Play or Pause Simulation"
+          >
+            <svg id="icon-play" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+            <svg id="icon-pause" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+            </svg>
+          </button>
+
+          <button
+            id="btn-reset"
+            type="button"
+            class="flex items-center justify-center w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-600/40 transition"
+            title="Reset to 1880"
+            aria-label="Reset to 1880"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.64 18.36A9 9 0 1018.36 5.64" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Prominent Active Year -->
+        <div class="min-w-[68px] text-center">
+          <div id="display-year" class="text-xl sm:text-2xl font-bold font-mono-num text-white tracking-tight leading-none">
+            1880
+          </div>
+          <div class="text-[9px] uppercase tracking-widest text-slate-400 mt-0.5">YEAR</div>
+        </div>
+
+        <!-- Year Scrubber Slider -->
+        <div class="flex-1 min-w-[160px] flex flex-col justify-center">
+          <input
+            id="year-slider"
+            type="range"
+            min="1880"
+            max="2026"
+            step="0.1"
+            value="1880"
+            class="timeline-slider"
+            aria-label="Year Timeline Scrubber"
+          />
+          <div class="flex justify-between text-[10px] font-mono-num text-slate-400 mt-1 px-0.5">
+            <span>1880</span>
+            <span class="hidden sm:inline">1920</span>
+            <span>1960</span>
+            <span class="hidden sm:inline">2000</span>
+            <span class="text-red-400 font-semibold">2026</span>
+          </div>
+        </div>
+
+        <!-- Speed Selector -->
+        <div class="flex items-center bg-slate-900/70 rounded-xl p-1 border border-slate-700/50 text-[11px] font-mono-num">
+          <button type="button" data-speed="0.5" class="speed-btn px-2 py-1 rounded-lg text-slate-400 hover:text-white transition">0.5x</button>
+          <button type="button" data-speed="1" class="speed-btn px-2 py-1 rounded-lg bg-sky-500/25 text-sky-300 font-semibold transition">1x</button>
+          <button type="button" data-speed="2" class="speed-btn px-2 py-1 rounded-lg text-slate-400 hover:text-white transition">2x</button>
+          <button type="button" data-speed="4" class="speed-btn px-2 py-1 rounded-lg text-slate-400 hover:text-white transition">4x</button>
+        </div>
+      </div>
+
+      <!-- Bottom Row: Visual Layer Toggle Pills -->
+      <div class="flex flex-wrap items-center justify-center sm:justify-between gap-2 pt-1.5 border-t border-slate-700/40">
+        <div class="flex flex-wrap items-center justify-center gap-1.5">
+          <button type="button" id="toggle-thermal" class="layer-pill active text-[11px] font-medium px-2.5 py-1 rounded-full border">
+            Thermal Heatmap
+          </button>
+          <button type="button" id="toggle-ice" class="layer-pill active text-[11px] font-medium px-2.5 py-1 rounded-full border">
+            Ice Melt
+          </button>
+          <button type="button" id="toggle-haze" class="layer-pill active text-[11px] font-medium px-2.5 py-1 rounded-full border">
+            Greenhouse Haze
+          </button>
+          <button type="button" id="toggle-hotspots" class="layer-pill active text-[11px] font-medium px-2.5 py-1 rounded-full border">
+            Climate Hotspots
+          </button>
+          <button type="button" id="toggle-rotate" class="layer-pill active text-[11px] font-medium px-2.5 py-1 rounded-full border">
+            Auto-Rotate
+          </button>
+        </div>
+        <div class="hidden md:block text-[10px] text-slate-400">
+          Drag to spin · Scroll to zoom · Hover hotspots for details
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. REAL HISTORICAL CLIMATE DATASET (1880–2026)
+      //    Based on WMO, Copernicus ERA5, NOAA, and Mauna Loa records
+      // =========================================================================
+      const DATA_TEMP = [
+        [1880, 0.02], [1890, -0.05], [1900, 0.05], [1910, -0.08], [1920, 0.00],
+        [1930, 0.10], [1940, 0.25], [1950, 0.12], [1960, 0.18], [1970, 0.24],
+        [1980, 0.44], [1985, 0.41], [1990, 0.62], [1995, 0.68], [1998, 0.84],
+        [2000, 0.65], [2005, 0.89], [2010, 0.92], [2015, 1.15], [2016, 1.30],
+        [2018, 1.12], [2020, 1.28], [2021, 1.14], [2022, 1.18], [2023, 1.46],
+        [2024, 1.55], [2025, 1.43], [2026, 1.47]
+      ];
+
+      const DATA_CO2 = [
+        [1880, 290], [1900, 296], [1920, 303], [1940, 310], [1960, 317],
+        [1970, 326], [1980, 339], [1990, 354], [2000, 369], [2010, 390],
+        [2015, 401], [2020, 414], [2023, 421], [2024, 425], [2025, 427],
+        [2026, 432]
+      ];
+
+      const DATA_SEA = [
+        [1880, 0.0], [1900, 2.0], [1920, 4.1], [1940, 6.5], [1960, 9.8],
+        [1980, 13.0], [2000, 18.0], [2010, 20.6], [2015, 22.1], [2020, 23.8],
+        [2024, 25.2], [2026, 26.0]
+      ];
+
+      const DATA_ICE = [
+        [1880, 7.9], [1940, 7.7], [1970, 7.6], [1980, 7.5], [1990, 6.1],
+        [2000, 6.2], [2007, 4.3], [2012, 3.4], [2016, 4.5], [2020, 3.8],
+        [2023, 4.2], [2025, 4.2], [2026, 4.1]
+      ];
+
+      // Linear interpolation helper for any dataset
+      function interpolateSeries(series, year) {
+        if (year <= series[0][0]) return series[0][1];
+        const last = series[series.length - 1];
+        if (year >= last[0]) return last[1];
+        for (let i = 0; i < series.length - 1; i++) {
+          const [y0, v0] = series[i];
+          const [y1, v1] = series[i + 1];
+          if (year >= y0 && year <= y1) {
+            const t = (year - y0) / (y1 - y0);
+            return v0 + (v1 - v0) * t;
+          }
+        }
+        return last[1];
+      }
+
+      // Compute El Niño intensity (peaks in 1998, 2016, 2023–2024, and late 2026)
+      function getElNinoIntensity(year) {
+        const peaks = [
+          { y: 1998.0, strength: 0.55, width: 1.4 },
+          { y: 2016.0, strength: 0.70, width: 1.5 },
+          { y: 2023.9, strength: 0.95, width: 1.2 },
+          { y: 2026.0, strength: 1.00, width: 0.9 }
+        ];
+        let val = 0;
+        for (const p of peaks) {
+          const d = (year - p.y) / p.width;
+          val = Math.max(val, p.strength * Math.exp(-d * d));
+        }
+        return val;
+      }
+
+      // Contextual milestone callouts
+      function getMilestone(year) {
+        if (year < 1920) {
+          return {
+            era: '1880–1919 · Pre-Industrial Baseline',
+            text: 'Early instrumental record. Global temperatures fluctuate near the 1850–1900 baseline with CO₂ around 290–303 ppm.'
+          };
+        } else if (year < 1958) {
+          return {
+            era: '1920–1957 · Early 20th-Century Rise',
+            text: 'Industrialization expands worldwide. Mild warming appears in the 1940s before post-war aerosol cooling briefly steadies temperatures.'
+          };
+        } else if (year < 1980) {
+          return {
+            era: '1958–1979 · Keeling Curve Begins',
+            text: 'Continuous Mauna Loa CO₂ measurements start in 1958, revealing a steady, unmistakable annual rise in atmospheric carbon.'
+          };
+        } else if (year < 2000) {
+          return {
+            era: '1980–1999 · Accelerating Warming',
+            text: 'Rapid global warming trend emerges. Arctic sea ice begins declining noticeably, capped by the strong 1998 El Niño (+0.84°C).'
+          };
+        } else if (year < 2015) {
+          return {
+            era: '2000–2014 · Polar Melt & Extremes',
+            text: 'Arctic sea ice hits a historic 2012 low of 3.4M km². European heatwaves and Western US wildfires intensify.'
+          };
+        } else if (year < 2023) {
+          return {
+            era: '2015–2022 · Paris Agreement Era',
+            text: 'Nations adopt the 1.5°C Paris goal in 2015 as CO₂ crosses 400 ppm. 2016 and 2020 tie as warmest years up to that point.'
+          };
+        } else if (year < 2025) {
+          return {
+            era: '2023–2024 · 1.5°C Threshold Breached',
+            text: '2024 becomes the warmest year on record (+1.55°C), driven by record greenhouse gases (425 ppm) and a major El Niño.'
+          };
+        } else {
+          return {
+            era: '2025–2026 · 432 ppm & Super El Niño',
+            text: 'Mauna Loa CO₂ peaks at a record 432 ppm in May 2026. Global anomalies hover near +1.47°C with a late-2026 Super El Niño surge.'
+          };
+        }
+      }
+
+      // =========================================================================
+      // 2. PROCEDURAL 2048x1024 WORLD MAP GENERATOR (CORS-FREE, OFFLINE READY)
+      //    Draws recognizable continents, islands, deserts, mountains & oceans
+      //    Stores Land Mask in Alpha channel for custom GLSL shader use.
+      // =========================================================================
+      function createProceduralEarthTexture() {
+        const width = 2048;
+        const height = 1024;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+
+        // Helper: Convert (lon, lat) to canvas (x, y)
+        const toX = (lon) => ((lon + 180) / 360) * width;
+        const toY = (lat) => ((90 - lat) / 180) * height;
+
+        // 1) Deep Ocean Bathymetry Gradient
+        const oceanGrad = ctx.createLinearGradient(0, 0, 0, height);
+        oceanGrad.addColorStop(0.0, '#0c2340');
+        oceanGrad.addColorStop(0.2, '#0b2d52');
+        oceanGrad.addColorStop(0.5, '#093866');
+        oceanGrad.addColorStop(0.8, '#0b2d52');
+        oceanGrad.addColorStop(1.0, '#0c2340');
+        ctx.fillStyle = oceanGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // Subtle ocean depth variations
+        for (let i = 0; i < 180; i++) {
+          const rx = Math.random() * width;
+          const ry = Math.random() * height;
+          const rad = 40 + Math.random() * 140;
+          const g = ctx.createRadialGradient(rx, ry, 2, rx, ry, rad);
+          g.addColorStop(0, 'rgba(20, 90, 150, 0.14)');
+          g.addColorStop(1, 'rgba(9, 45, 82, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(rx, ry, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 2) Continent Polygons (Lon, Lat pairs)
+        const continents = [
+          // North America
+          [
+            [-168, 66], [-162, 70], [-140, 70], [-125, 70], [-110, 68], [-95, 68],
+            [-82, 63], [-78, 53], [-66, 59], [-55, 52], [-60, 45], [-68, 44],
+            [-75, 35], [-81, 25], [-83, 30], [-90, 29], [-97, 26], [-97, 19],
+            [-87, 21], [-83, 10], [-78, 8], [-85, 11], [-92, 15], [-105, 20],
+            [-110, 24], [-115, 32], [-124, 40], [-125, 49], [-135, 58], [-150, 61],
+            [-162, 55], [-166, 60]
+          ],
+          // Greenland
+          [
+            [-45, 60], [-36, 65], [-22, 71], [-18, 80], [-35, 83], [-55, 81],
+            [-68, 76], [-56, 69], [-51, 63]
+          ],
+          // South America
+          [
+            [-78, 9], [-72, 12], [-62, 10], [-50, 1], [-35, -6], [-38, -14],
+            [-41, -22], [-48, -28], [-54, -35], [-64, -41], [-67, -50], [-69, -55],
+            [-74, -52], [-73, -40], [-71, -30], [-70, -18], [-77, -12], [-81, -5],
+            [-79, 2]
+          ],
+          // Europe
+          [
+            [-9, 37], [-9, 43], [-2, 44], [-4, 48], [2, 51], [8, 54], [10, 58],
+            [5, 61], [15, 68], [28, 71], [42, 68], [58, 69], [60, 55], [48, 46],
+            [38, 45], [30, 46], [28, 41], [23, 38], [16, 40], [12, 44], [8, 44],
+            [3, 42], [-5, 36]
+          ],
+          // UK & Ireland
+          [[-6, 50], [1, 51], [0, 55], [-3, 58], [-6, 57], [-5, 53]],
+          // Africa
+          [
+            [-17, 15], [-13, 28], [-6, 36], [10, 37], [12, 33], [24, 32], [32, 31],
+            [38, 22], [43, 12], [51, 11], [45, 2], [40, -5], [40, -15], [34, -24],
+            [28, -33], [19, -35], [15, -26], [12, -16], [12, -6], [9, 4], [2, 6],
+            [-8, 5], [-15, 11]
+          ],
+          // Madagascar
+          [[44, -25], [47, -25], [50, -15], [48, -12], [44, -18]],
+          // Asia
+          [
+            [60, 69], [75, 73], [105, 76], [135, 72], [170, 66], [178, 63],
+            [162, 58], [155, 50], [141, 53], [135, 44], [129, 35], [122, 39],
+            [121, 31], [118, 24], [109, 20], [108, 12], [102, 13], [100, 4],
+            [97, 16], [90, 22], [82, 16], [77, 8], [72, 20], [66, 25], [56, 26],
+            [50, 30], [58, 22], [52, 16], [44, 13], [36, 28], [35, 36], [27, 37],
+            [29, 41], [41, 42], [48, 46], [60, 55]
+          ],
+          // Japan
+          [[130, 32], [136, 34], [141, 38], [145, 44], [141, 43], [135, 36]],
+          // Indonesia / Borneo / Sumatra
+          [[96, 5], [104, -5], [106, -6], [99, 1]],
+          [[109, 2], [118, 5], [117, -3], [111, -3]],
+          [[131, -2], [148, -10], [141, -8], [133, -5]],
+          // Australia
+          [
+            [114, -22], [122, -17], [131, -12], [136, -12], [142, -11], [149, -20],
+            [153, -28], [150, -37], [141, -38], [135, -34], [125, -33], [115, -34],
+            [113, -26]
+          ],
+          // New Zealand
+          [[167, -46], [173, -41], [178, -37], [174, -36], [170, -43]],
+          // Antarctica
+          [
+            [-180, -72], [-150, -74], [-120, -73], [-90, -72], [-60, -64],
+            [-30, -72], [0, -70], [40, -68], [80, -68], [120, -67], [160, -71],
+            [180, -72], [180, -90], [-180, -90]
+          ]
+        ];
+
+        // Create a separate offscreen mask canvas so we can record land mask cleanly
+        const maskCanvas = document.createElement('canvas');
+        maskCanvas.width = width;
+        maskCanvas.height = height;
+        const mctx = maskCanvas.getContext('2d');
+        mctx.fillStyle = '#000000';
+        mctx.fillRect(0, 0, width, height);
+
+        // Draw continents with organic jittered coastlines onto both color and mask
+        function drawPolygon(context, poly, fillStyle, jitterAmount) {
+          context.beginPath();
+          for (let i = 0; i < poly.length; i++) {
+            const p0 = poly[i];
+            const p1 = poly[(i + 1) % poly.length];
+            const x0 = toX(p0[0]);
+            const y0 = toY(p0[1]);
+            const x1 = toX(p1[0]);
+            const y1 = toY(p1[1]);
+            if (i === 0) context.moveTo(x0, y0);
+            // Subdivide segment for organic coastline detail
+            const steps = 4;
+            for (let s = 1; s <= steps; s++) {
+              const t = s / steps;
+              let mx = x0 + (x1 - x0) * t;
+              let my = y0 + (y1 - y0) * t;
+              if (s < steps && jitterAmount > 0) {
+                const seed = Math.sin(mx * 0.13 + my * 0.17) * 43758.5453;
+                const rand = seed - Math.floor(seed) - 0.5;
+                mx += rand * jitterAmount;
+                my += rand * jitterAmount * 0.7;
+              }
+              context.lineTo(mx, my);
+            }
+          }
+          context.closePath();
+          context.fillStyle = fillStyle;
+          context.fill();
+        }
+
+        // Base land biome gradient (lush green equator, temperate mid-latitudes, tundra poles)
+        const landGrad = ctx.createLinearGradient(0, 0, 0, height);
+        landGrad.addColorStop(0.0, '#d8e3eb');  // High Arctic
+        landGrad.addColorStop(0.16, '#6e7f68'); // Boreal/Tundra
+        landGrad.addColorStop(0.32, '#3d6b3c'); // Northern Temperate
+        landGrad.addColorStop(0.50, '#27592c'); // Equatorial Rainforest
+        landGrad.addColorStop(0.68, '#46703d'); // Southern Temperate
+        landGrad.addColorStop(0.84, '#cfdbe6'); // Antarctic edge
+        landGrad.addColorStop(1.0, '#e8f0f7');  // South Pole
+
+        // Draw all continents
+        for (let i = 0; i < continents.length; i++) {
+          const isAntarctica = i === continents.length - 1;
+          drawPolygon(ctx, continents[i], isAntarctica ? '#e5eef5' : landGrad, isAntarctica ? 3 : 8);
+          drawPolygon(mctx, continents[i], '#ffffff', isAntarctica ? 3 : 8);
+        }
+
+        // 3) Add realistic desert belts (Sahara, Arabia, Gobi, Australian Outback, US Southwest)
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-atop';
+        const deserts = [
+          { lon: 12, lat: 23, rx: 140, ry: 55, color: 'rgba(196, 166, 112, 0.85)' },   // Sahara
+          { lon: 46, lat: 23, rx: 70, ry: 42, color: 'rgba(194, 160, 108, 0.82)' },    // Arabian
+          { lon: 95, lat: 41, rx: 85, ry: 32, color: 'rgba(176, 152, 108, 0.65)' },    // Gobi
+          { lon: 133, lat: -25, rx: 85, ry: 45, color: 'rgba(186, 134, 86, 0.78)' },   // Outback
+          { lon: -112, lat: 34, rx: 52, ry: 34, color: 'rgba(178, 146, 102, 0.65)' },  // US Southwest
+          { lon: -68, lat: -24, rx: 22, ry: 45, color: 'rgba(170, 142, 104, 0.55)' }   // Atacama/Andes
+        ];
+        for (const d of deserts) {
+          const cx = toX(d.lon);
+          const cy = toY(d.lat);
+          const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, d.rx);
+          g.addColorStop(0, d.color);
+          g.addColorStop(1, 'rgba(196, 166, 112, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, d.rx, d.ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 4) Add subtle mountain range highlights (Himalayas, Andes, Rockies, Alps)
+        const mountains = [
+          { lon: 86, lat: 31, rx: 65, ry: 22 },  // Himalayas
+          { lon: -70, lat: -20, rx: 14, ry: 95 }, // Andes
+          { lon: -114, lat: 46, rx: 24, ry: 75 }, // Rockies
+          { lon: 10, lat: 46, rx: 24, ry: 10 }    // Alps
+        ];
+        for (const m of mountains) {
+          const cx = toX(m.lon);
+          const cy = toY(m.lat);
+          const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, Math.max(m.rx, m.ry));
+          g.addColorStop(0, 'rgba(215, 212, 204, 0.55)');
+          g.addColorStop(0.6, 'rgba(130, 122, 110, 0.35)');
+          g.addColorStop(1, 'rgba(130, 122, 110, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, m.rx, m.ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // 5) Pack Land Mask into Alpha channel of Earth Texture (Land = 255, Ocean = 0)
+        //    Note: Three.js ShaderMaterial will read rgb as color and .a as landMask!
+        const imgData = ctx.getImageData(0, 0, width, height);
+        const maskData = mctx.getImageData(0, 0, width, height);
+        const d = imgData.data;
+        const md = maskData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          d[i + 3] = md[i]; // Red channel of maskCanvas -> Alpha of Earth texture
+        }
+        ctx.putImageData(imgData, 0, 0);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      // Procedural Cloud Layer Texture
+      function createProceduralCloudTexture() {
+        const w = 1024;
+        const h = 512;
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, w, h);
+
+        for (let i = 0; i < 420; i++) {
+          const x = Math.random() * w;
+          const y = Math.random() * h;
+          const rx = 18 + Math.random() * 75;
+          const ry = 8 + Math.random() * 24;
+          const alpha = 0.04 + Math.random() * 0.14;
+          const g = ctx.createRadialGradient(x, y, 2, x, y, rx);
+          g.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+          g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(x, y, rx, ry, (Math.random() - 0.5) * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        return tex;
+      }
+
+      // =========================================================================
+      // 3. CUSTOM GLSL SHADERS (EARTH SURFACE & GREENHOUSE ATMOSPHERE)
+      // =========================================================================
+      const earthVertexShader = `
+        varying vec2 vUv;
+        varying vec3 vNormalWorld;
+        varying vec3 vPosWorld;
+        varying vec3 vLocalPos;
+
+        void main() {
+          vUv = uv;
+          vLocalPos = position;
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vPosWorld = worldPos.xyz;
+          vNormalWorld = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `;
+
+      const earthFragmentShader = `
+        uniform sampler2D uBaseMap;
+        uniform float uTime;
+        uniform float uTempAnomaly;   // Actual °C (-0.08 to +1.55)
+        uniform float uTempNorm;      // Normalized warming 0.0 to 1.0
+        uniform float uIceMelt;       // 0.0 (1880 max ice) to 1.0 (min ice)
+        uniform float uElNino;        // 0.0 to 1.0 equatorial Pacific plume
+        uniform float uShowThermal;   // 1.0 or 0.0
+        uniform float uShowIce;       // 1.0 or 0.0
+        uniform vec3 uSunDir;
+
+        varying vec2 vUv;
+        varying vec3 vNormalWorld;
+        varying vec3 vPosWorld;
+        varying vec3 vLocalPos;
+
+        // Compact 3D value noise for polar ice fracturing & thermal texture
+        float hash(vec3 p) {
+          p = fract(p * 0.3183099 + 0.1);
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+
+        float noise(vec3 x) {
+          vec3 i = floor(x);
+          vec3 f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+                mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+            mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+                mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+            f.z
+          );
+        }
+
+        float fbm(vec3 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise(p);
+            p *= 2.05;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec4 mapSample = texture2D(uBaseMap, vUv);
+          vec3 baseColor = mapSample.rgb;
+          float landMask = step(0.45, mapSample.a);
+
+          // Latitude (-1 at South Pole, +1 at North Pole) & Longitude (-PI to PI)
+          vec3 nLocal = normalize(vLocalPos);
+          float lat = asin(clamp(nLocal.y, -1.0, 1.0)); // radians: -PI/2 .. PI/2
+          float latDeg = lat * 57.29578;
+          float lonDeg = atan(nLocal.z, nLocal.x) * 57.29578;
+
+          float nVal = fbm(nLocal * 6.5);
+
+          // ---------------------------------------------------------------------
+          // A. VEGETATION DRYING / DESERTIFICATION ON LAND
+          // ---------------------------------------------------------------------
+          if (landMask > 0.5) {
+            float dryFactor = clamp(uTempNorm * 0.52, 0.0, 0.52);
+            // Reduce lush green saturation and shift slightly warmer/ochre
+            float luma = dot(baseColor, vec3(0.299, 0.587, 0.114));
+            vec3 aridColor = mix(vec3(luma), vec3(0.62, 0.48, 0.30), 0.55);
+            // Stronger drying in mid-latitudes & subtropics
+            float midLatWeight = 1.0 - smoothstep(45.0, 72.0, abs(latDeg));
+            baseColor = mix(baseColor, aridColor, dryFactor * midLatWeight * 0.72);
+          }
+
+          // ---------------------------------------------------------------------
+          // B. SHRINKING POLAR ICE CAPS (ARCTIC & ANTARCTIC SEA ICE)
+          // ---------------------------------------------------------------------
+          float iceFactor = 0.0;
+          if (uShowIce > 0.5) {
+            // Arctic Sea Ice: shrinks dramatically from ~68°N in 1880 to ~80°N in 2026
+            float arcticThreshold = mix(67.5, 81.5, uIceMelt);
+            float arcticNoise = (nVal - 0.5) * 14.0;
+            float arcticIce = smoothstep(arcticThreshold - 3.5, arcticThreshold + 2.5, latDeg + arcticNoise);
+
+            // Antarctic Sea Ice: shrinks moderately around coastline
+            float antarcticThreshold = mix(-62.5, -69.5, uIceMelt * 0.7);
+            float antarcticIce = smoothstep(antarcticThreshold + 3.0, antarcticThreshold - 2.5, latDeg + arcticNoise * 0.7);
+
+            iceFactor = clamp(max(arcticIce, antarcticIce), 0.0, 1.0);
+            vec3 iceColor = mix(vec3(0.84, 0.92, 0.98), vec3(0.97, 0.99, 1.0), nVal);
+            baseColor = mix(baseColor, iceColor, iceFactor * 0.92);
+          }
+
+          // ---------------------------------------------------------------------
+          // C. DYNAMIC THERMAL ANOMALY HEATMAP
+          //    Includes Arctic Amplification & Equatorial Pacific El Niño Plume
+          // ---------------------------------------------------------------------
+          vec3 thermalGlow = vec3(0.0);
+          if (uShowThermal > 0.5) {
+            // Arctic amplification: Northern high latitudes warm 2.5x faster
+            float arcticAmp = 1.0 + 1.55 * smoothstep(45.0, 82.0, latDeg);
+            // Land warms faster than ocean
+            float landAmp = mix(0.85, 1.25, landMask);
+            float localHeat = uTempAnomaly * arcticAmp * landAmp + (nVal - 0.5) * 0.25;
+
+            // El Niño warm equatorial Pacific plume (approx 160°W to 85°W, -8°S to +8°N)
+            // Note: SphereGeometry UV longitude mapping aligns central/eastern Pacific
+            float dLat = (latDeg - 0.0) / 11.0;
+            float dLon = (vUv.x - 0.14) / 0.12; // Equatorial Eastern/Central Pacific
+            float elNinoPlume = uElNino * exp(-(dLat * dLat + dLon * dLon)) * (1.0 - landMask);
+            localHeat += elNinoPlume * 1.45;
+
+            // Color ramp: Cool blue (<0.1) -> Neutral -> Yellow -> Orange -> Crimson (>1.4)
+            vec3 heatColor = vec3(0.0);
+            float heatAlpha = 0.0;
+
+            if (localHeat < 0.08) {
+              // Cool pre-industrial blue tint
+              heatColor = vec3(0.15, 0.55, 0.95);
+              heatAlpha = clamp((0.08 - localHeat) * 1.1, 0.0, 0.25);
+            } else {
+              float h = clamp((localHeat - 0.08) / 2.0, 0.0, 1.0);
+              vec3 cYellow = vec3(0.98, 0.82, 0.18);
+              vec3 cOrange = vec3(0.98, 0.42, 0.08);
+              vec3 cCrimson = vec3(0.92, 0.08, 0.14);
+
+              if (h < 0.45) {
+                heatColor = mix(cYellow, cOrange, h / 0.45);
+              } else {
+                heatColor = mix(cOrange, cCrimson, (h - 0.45) / 0.55);
+              }
+              heatAlpha = smoothstep(0.0, 0.95, h) * 0.62;
+            }
+
+            baseColor = mix(baseColor, heatColor, heatAlpha);
+            thermalGlow = heatColor * heatAlpha * 0.35;
+          }
+
+          // ---------------------------------------------------------------------
+          // D. SUNLIGHT DIRECTIONAL LIGHTING & OCEAN SPECULAR
+          // ---------------------------------------------------------------------
+          vec3 N = normalize(vNormalWorld);
+          vec3 L = normalize(uSunDir);
+          vec3 V = normalize(cameraPosition - vPosWorld);
+
+          float NdotL = dot(N, L);
+          float diffuse = smoothstep(-0.22, 0.85, NdotL);
+          // Keep night side subtly visible for telemetry clarity
+          float lighting = mix(0.24, 1.12, diffuse);
+
+          // Subtle ocean specular highlight
+          vec3 H = normalize(L + V);
+          float spec = pow(max(dot(N, H), 0.0), 36.0) * (1.0 - landMask) * (1.0 - iceFactor) * max(NdotL, 0.0);
+
+          vec3 finalColor = baseColor * lighting + vec3(0.32, 0.48, 0.65) * spec * 0.45 + thermalGlow;
+
+          gl_FragColor = vec4(finalColor, 1.0);
+        }
+      `;
+
+      // Fresnel Atmosphere Shell Shader (shifts from sky-blue to amber-red greenhouse haze)
+      const atmosphereVertexShader = `
+        varying vec3 vNormalWorld;
+        varying vec3 vPosWorld;
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vPosWorld = worldPos.xyz;
+          vNormalWorld = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `;
+
+      const atmosphereFragmentShader = `
+        uniform float uCO2Norm; // 0.0 (290 ppm) to 1.0 (432 ppm)
+        uniform vec3 uSunDir;
+        varying vec3 vNormalWorld;
+        varying vec3 vPosWorld;
+
+        void main() {
+          vec3 N = normalize(vNormalWorld);
+          vec3 V = normalize(cameraPosition - vPosWorld);
+          float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 3.2);
+
+          vec3 cleanSky = vec3(0.22, 0.62, 1.0);
+          vec3 greenhouseHaze = vec3(0.98, 0.38, 0.16);
+          vec3 atmoColor = mix(cleanSky, greenhouseHaze, smoothstep(0.0, 1.0, uCO2Norm));
+
+          float sunBias = 0.55 + 0.45 * max(dot(N, normalize(uSunDir)), 0.0);
+          float intensity = fresnel * mix(0.65, 1.15, uCO2Norm) * sunBias;
+
+          gl_FragColor = vec4(atmoColor, intensity);
+        }
+      `;
+
+      // =========================================================================
+      // 4. EXTREME CLIMATE EVENT HOTSPOTS
+      // =========================================================================
+      const HOTSPOTS = [
+        {
+          id: 'arctic',
+          title: 'Arctic Amplification',
+          lat: 78, lon: 15,
+          startYear: 1995,
+          color: 0xff3b30,
+          desc: 'The Arctic is warming nearly 3–4× faster than the global average, accelerating sea-ice retreat and polar albedo loss.'
+        },
+        {
+          id: 'us-wildfires',
+          title: 'Western US Wildfires',
+          lat: 39, lon: -120,
+          startYear: 2005,
+          color: 0xff9500,
+          desc: 'Prolonged megadrought and hotter summers have tripled extreme wildfire severity across California and the American West.'
+        },
+        {
+          id: 'amazon',
+          title: 'Amazon Drought & Dieback',
+          lat: -5, lon: -62,
+          startYear: 2010,
+          color: 0xff6b2c,
+          desc: 'Severe river droughts and heat stress threaten the Amazon rainforest’s role as a vital global carbon sink.'
+        },
+        {
+          id: 'europe',
+          title: 'European Heatwaves',
+          lat: 47, lon: 8,
+          startYear: 2003,
+          color: 0xff453a,
+          desc: 'Europe is the fastest-warming continent, experiencing recurring 40°C+ summer heatwaves and rapid Alpine glacier melt.'
+        },
+        {
+          id: 'siberia',
+          title: 'Siberia Permafrost Thaw',
+          lat: 66, lon: 115,
+          startYear: 2008,
+          color: 0xff9f0a,
+          desc: 'Thawing northern permafrost releases trapped methane and CO₂, creating a dangerous warming feedback loop.'
+        },
+        {
+          id: 'gbr',
+          title: 'Great Barrier Reef Bleaching',
+          lat: -18, lon: 147,
+          startYear: 2016,
+          color: 0xf43f5e,
+          desc: 'Marine heatwaves have triggered repeated mass coral bleaching events across the Great Barrier Reef.'
+        },
+        {
+          id: 'elnino',
+          title: 'Equatorial Pacific Super El Niño',
+          lat: 0, lon: -135,
+          startYear: 2023,
+          color: 0xef4444,
+          desc: 'Record ocean heat content fuels intense 2023–2024 and late-2026 El Niño plumes, amplifying global temperature spikes.'
+        }
+      ];
+
+      // Convert Lat/Lon to 3D Cartesian coordinates on sphere of radius R
+      function latLonToVector3(lat, lon, radius) {
+        const phi = (90 - lat) * (Math.PI / 180);
+        const theta = (lon + 180) * (Math.PI / 180);
+        const x = -radius * Math.sin(phi) * Math.cos(theta);
+        const z = radius * Math.sin(phi) * Math.sin(theta);
+        const y = radius * Math.cos(phi);
+        return new THREE.Vector3(x, y, z);
+      }
+
+      // =========================================================================
+      // 5. APPLICATION STATE & UI ELEMENTS
+      // =========================================================================
+      const state = {
+        year: 1880.0,
+        playing: true,
+        speed: 1.0,
+        showThermal: true,
+        showIce: true,
+        showHaze: true,
+        showHotspots: true,
+        autoRotate: true
+      };
+
+      const ui = {
+        yearDisplay: document.getElementById('display-year'),
+        slider: document.getElementById('year-slider'),
+        valTemp: document.getElementById('val-temp'),
+        barTemp: document.getElementById('bar-temp'),
+        parisWarning: document.getElementById('paris-warning'),
+        valCo2: document.getElementById('val-co2'),
+        valSea: document.getElementById('val-sea'),
+        valIce: document.getElementById('val-ice'),
+        statusBadge: document.getElementById('status-badge'),
+        headerDot: document.getElementById('header-dot'),
+        milestoneEra: document.getElementById('milestone-era'),
+        milestoneText: document.getElementById('milestone-text'),
+        chartArea: document.getElementById('chart-area'),
+        chartLine: document.getElementById('chart-line'),
+        chartGuide: document.getElementById('chart-guide'),
+        chartDot: document.getElementById('chart-dot'),
+        btnPlay: document.getElementById('btn-play'),
+        iconPlay: document.getElementById('icon-play'),
+        iconPause: document.getElementById('icon-pause'),
+        btnReset: document.getElementById('btn-reset'),
+        tooltip: document.getElementById('hotspot-tooltip'),
+        tooltipTitle: document.getElementById('tooltip-title'),
+        tooltipDesc: document.getElementById('tooltip-desc'),
+        tooltipEra: document.getElementById('tooltip-era'),
+        telemetryPanel: document.getElementById('telemetry-panel'),
+        hudToggleBtn: document.getElementById('hud-toggle-btn')
+      };
+
+      // =========================================================================
+      // 6. INITIALIZE MINI SVG TEMPERATURE CHART
+      // =========================================================================
+      function buildTempChart() {
+        const w = 260;
+        const h = 88;
+        const minY = -0.2;
+        const maxY = 1.75;
+        const mapX = (yr) => ((yr - 1880) / (2026 - 1880)) * w;
+        const mapY = (val) => h - 6 - ((val - minY) / (maxY - minY)) * (h - 12);
+
+        let lineD = '';
+        for (let i = 0; i < DATA_TEMP.length; i++) {
+          const [yr, val] = DATA_TEMP[i];
+          const x = mapX(yr).toFixed(1);
+          const y = mapY(val).toFixed(1);
+          lineD += (i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`);
+        }
+        const areaD = `${lineD} L ${w} ${h - 6} L 0 ${h - 6} Z`;
+        ui.chartLine.setAttribute('d', lineD);
+        ui.chartArea.setAttribute('d', areaD);
+
+        return { mapX, mapY };
+      }
+
+      const chartScale = buildTempChart();
+
+      // =========================================================================
+      // 7. THREE.JS SCENE SETUP
+      // =========================================================================
+      let scene, camera, renderer, controls;
+      let earthGroup, earthMesh, earthUniforms, cloudMesh, atmoMesh, atmoUniforms;
+      let co2Particles, co2Material;
+      let hotspotMeshes = [];
+      let raycaster = new THREE.Raycaster();
+      let pointer = new THREE.Vector2(-99, -99);
+      let hoveredHotspot = null;
+
+      function initThree() {
+        const container = document.getElementById('canvas-container');
+        scene = new THREE.Scene();
+
+        camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 1.15, 5.4);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setClearColor(0x030712, 1);
+        container.appendChild(renderer.domElement);
+
+        // OrbitControls for smooth drag-to-spin and scroll-to-zoom
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.enablePan = false;
+        controls.minDistance = 2.8;
+        controls.maxDistance = 10.0;
+
+        // Deep-Space Starfield
+        const starCount = 2200;
+        const starGeo = new THREE.BufferGeometry();
+        const starPositions = new Float32Array(starCount * 3);
+        const starColors = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount; i++) {
+          const r = 35 + Math.random() * 75;
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+          starPositions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+          starPositions[i * 3 + 2] = r * Math.cos(phi);
+
+          const tint = 0.75 + Math.random() * 0.25;
+          starColors[i * 3] = tint;
+          starColors[i * 3 + 1] = tint * (0.92 + Math.random() * 0.08);
+          starColors[i * 3 + 2] = 1.0;
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+        starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+        const starMat = new THREE.PointsMaterial({
+          size: 0.18,
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.85
+        });
+        scene.add(new THREE.Points(starGeo, starMat));
+
+        // Earth Container Group (rotates smoothly)
+        earthGroup = new THREE.Group();
+        earthGroup.rotation.z = 23.4 * (Math.PI / 180) * 0.25; // Subtle axial tilt
+        scene.add(earthGroup);
+
+        const sunDirection = new THREE.Vector3(5.0, 2.2, 4.0).normalize();
+        const earthTex = createProceduralEarthTexture();
+
+        // 1) Earth Surface Mesh with Custom Global Warming Shader
+        earthUniforms = {
+          uBaseMap: { value: earthTex },
+          uTime: { value: 0 },
+          uTempAnomaly: { value: 0.02 },
+          uTempNorm: { value: 0.0 },
+          uIceMelt: { value: 0.0 },
+          uElNino: { value: 0.0 },
+          uShowThermal: { value: 1.0 },
+          uShowIce: { value: 1.0 },
+          uSunDir: { value: sunDirection }
+        };
+
+        const earthGeo = new THREE.SphereGeometry(1.65, 96, 96);
+        const earthMat = new THREE.ShaderMaterial({
+          uniforms: earthUniforms,
+          vertexShader: earthVertexShader,
+          fragmentShader: earthFragmentShader
+        });
+        earthMesh = new THREE.Mesh(earthGeo, earthMat);
+        earthGroup.add(earthMesh);
+
+        // 2) Rotating Semi-Transparent Cloud Layer
+        const cloudGeo = new THREE.SphereGeometry(1.68, 64, 64);
+        const cloudMat = new THREE.MeshBasicMaterial({
+          map: createProceduralCloudTexture(),
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false
+        });
+        cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
+        earthGroup.add(cloudMesh);
+
+        // 3) Fresnel Greenhouse Atmosphere Shell
+        atmoUniforms = {
+          uCO2Norm: { value: 0.0 },
+          uSunDir: { value: sunDirection }
+        };
+        const atmoGeo = new THREE.SphereGeometry(1.82, 64, 64);
+        const atmoMat = new THREE.ShaderMaterial({
+          uniforms: atmoUniforms,
+          vertexShader: atmosphereVertexShader,
+          fragmentShader: atmosphereFragmentShader,
+          side: THREE.BackSide,
+          blending: THREE.AdditiveBlending,
+          transparent: true,
+          depthWrite: false
+        });
+        atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
+        earthGroup.add(atmoMesh);
+
+        // 4) Drifting Greenhouse Gas / CO2 Particle Layer
+        const co2Count = 650;
+        const co2Geo = new THREE.BufferGeometry();
+        const co2Pos = new Float32Array(co2Count * 3);
+        for (let i = 0; i < co2Count; i++) {
+          const r = 1.85 + Math.random() * 0.42;
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          co2Pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+          co2Pos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+          co2Pos[i * 3 + 2] = r * Math.cos(phi);
+        }
+        co2Geo.setAttribute('position', new THREE.BufferAttribute(co2Pos, 3));
+        co2Material = new THREE.PointsMaterial({
+          color: 0xf97316,
+          size: 0.035,
+          transparent: true,
+          opacity: 0.08,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        co2Particles = new THREE.Points(co2Geo, co2Material);
+        earthGroup.add(co2Particles);
+
+        // 5) 3D Extreme Climate Event Hotspot Beacons
+        const beaconGeo = new THREE.SphereGeometry(0.036, 16, 16);
+        const ringGeo = new THREE.RingGeometry(0.048, 0.072, 24);
+
+        for (const h of HOTSPOTS) {
+          const pos = latLonToVector3(h.lat, h.lon, 1.675);
+          const group = new THREE.Group();
+          group.position.copy(pos);
+          group.lookAt(pos.clone().multiplyScalar(2));
+
+          const dotMat = new THREE.MeshBasicMaterial({
+            color: h.color,
+            transparent: true,
+            opacity: 0.95
+          });
+          const dot = new THREE.Mesh(beaconGeo, dotMat);
+          dot.userData = { hotspot: h };
+          group.add(dot);
+
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: h.color,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.7
+          });
+          const ring = new THREE.Mesh(ringGeo, ringMat);
+          ring.position.z = 0.005;
+          group.add(ring);
+
+          group.visible = false;
+          earthGroup.add(group);
+          hotspotMeshes.push({ group, dot, ring, data: h });
+        }
+
+        // Event Listeners for Resize & Pointer Hover
+        window.addEventListener('resize', onWindowResize);
+        renderer.domElement.addEventListener('pointermove', onPointerMove);
+        renderer.domElement.addEventListener('pointerdown', onPointerMove);
+      }
+
+      function onWindowResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+
+      function onPointerMove(e) {
+        pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+        pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        ui.tooltip.style.left = `${e.clientX}px`;
+        ui.tooltip.style.top = `${e.clientY}px`;
+      }
+
+      // =========================================================================
+      // 8. UPDATE TELEMETRY & SHADER UNIFORMS FOR ACTIVE YEAR
+      // =========================================================================
+      function updateSimulationData(year) {
+        const temp = interpolateSeries(DATA_TEMP, year);
+        const co2 = interpolateSeries(DATA_CO2, year);
+        const sea = interpolateSeries(DATA_SEA, year);
+        const ice = interpolateSeries(DATA_ICE, year);
+        const elNino = getElNinoIntensity(year);
+
+        const tempNorm = Math.max(0, Math.min(1, (temp + 0.08) / 1.65));
+        const co2Norm = Math.max(0, Math.min(1, (co2 - 290) / (432 - 290)));
+        const iceMelt = Math.max(0, Math.min(1, (7.9 - ice) / (7.9 - 3.4)));
+
+        // Update Three.js Uniforms
+        if (earthUniforms) {
+          earthUniforms.uTempAnomaly.value = temp;
+          earthUniforms.uTempNorm.value = tempNorm;
+          earthUniforms.uIceMelt.value = iceMelt;
+          earthUniforms.uElNino.value = elNino;
+          earthUniforms.uShowThermal.value = state.showThermal ? 1.0 : 0.0;
+          earthUniforms.uShowIce.value = state.showIce ? 1.0 : 0.0;
+        }
+
+        if (atmoUniforms) {
+          atmoUniforms.uCO2Norm.value = co2Norm;
+          atmoMesh.visible = state.showHaze;
+        }
+
+        if (co2Particles) {
+          co2Particles.visible = state.showHaze;
+          co2Material.opacity = 0.06 + co2Norm * 0.52;
+          co2Material.size = 0.028 + co2Norm * 0.025;
+        }
+
+        // Update UI Numbers
+        const intYear = Math.round(year);
+        ui.yearDisplay.textContent = intYear;
+        ui.slider.value = year.toFixed(1);
+
+        const sign = temp >= 0 ? '+' : '';
+        ui.valTemp.textContent = `${sign}${temp.toFixed(2)}°C`;
+        ui.valCo2.textContent = Math.round(co2);
+        ui.valSea.textContent = `+${sea.toFixed(1)}`;
+        ui.valIce.textContent = ice.toFixed(1);
+
+        // Temperature Color & Bar
+        const barPct = Math.max(4, Math.min(100, ((temp + 0.1) / 1.8) * 100));
+        ui.barTemp.style.width = `${barPct}%`;
+
+        if (temp >= 1.45) {
+          ui.valTemp.className = 'text-2xl font-bold font-mono-num text-red-400';
+          ui.barTemp.className = 'h-full rounded-full transition-all duration-150 bg-gradient-to-r from-amber-400 to-red-500';
+          ui.parisWarning.classList.remove('hidden');
+        } else if (temp >= 0.75) {
+          ui.valTemp.className = 'text-2xl font-bold font-mono-num text-amber-300';
+          ui.barTemp.className = 'h-full rounded-full transition-all duration-150 bg-gradient-to-r from-sky-400 to-amber-400';
+          ui.parisWarning.classList.add('hidden');
+        } else {
+          ui.valTemp.className = 'text-2xl font-bold font-mono-num text-sky-300';
+          ui.barTemp.className = 'h-full rounded-full transition-all duration-150 bg-sky-400';
+          ui.parisWarning.classList.add('hidden');
+        }
+
+        // Dynamic Status Badge
+        if (temp >= 1.45) {
+          ui.statusBadge.textContent = '1.5°C THRESHOLD BREACHED';
+          ui.statusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-red-500/25 text-red-300 border border-red-400/50 animate-soft-pulse';
+          ui.headerDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_12px_#ef4444]';
+        } else if (temp >= 0.5) {
+          ui.statusBadge.textContent = 'ACCELERATING WARMING';
+          ui.statusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-amber-500/20 text-amber-300 border border-amber-400/40';
+          ui.headerDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]';
+        } else {
+          ui.statusBadge.textContent = 'PRE-INDUSTRIAL BASELINE';
+          ui.statusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold tracking-wider uppercase bg-sky-500/20 text-sky-300 border border-sky-400/30';
+          ui.headerDot.className = 'w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8]';
+        }
+
+        // Update Mini Chart Dot & Guide
+        const cx = chartScale.mapX(year);
+        const cy = chartScale.mapY(temp);
+        ui.chartDot.setAttribute('cx', cx.toFixed(1));
+        ui.chartDot.setAttribute('cy', cy.toFixed(1));
+        ui.chartGuide.setAttribute('x1', cx.toFixed(1));
+        ui.chartGuide.setAttribute('x2', cx.toFixed(1));
+
+        // Update Milestone Callout
+        const ms = getMilestone(year);
+        ui.milestoneEra.textContent = ms.era;
+        ui.milestoneText.textContent = ms.text;
+
+        // Update Hotspot Visibility
+        for (const h of hotspotMeshes) {
+          h.group.visible = state.showHotspots && year >= h.data.startYear;
+        }
+      }
+
+      // =========================================================================
+      // 9. UI CONTROLS & INTERACTION BINDINGS
+      // =========================================================================
+      function setupControls() {
+        // Play / Pause
+        ui.btnPlay.addEventListener('click', () => {
+          state.playing = !state.playing;
+          if (state.playing && state.year >= 2026) state.year = 1880;
+          syncPlayIcon();
+        });
+
+        // Reset
+        ui.btnReset.addEventListener('click', () => {
+          state.year = 1880;
+          state.playing = true;
+          syncPlayIcon();
+          updateSimulationData(state.year);
+        });
+
+        // Scrubber Slider
+        ui.slider.addEventListener('input', (e) => {
+          state.year = parseFloat(e.target.value);
+          updateSimulationData(state.year);
+        });
+
+        // Speed Selector
+        document.querySelectorAll('.speed-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.speed = parseFloat(btn.dataset.speed);
+            document.querySelectorAll('.speed-btn').forEach((b) => {
+              b.className = 'speed-btn px-2 py-1 rounded-lg text-slate-400 hover:text-white transition';
+            });
+            btn.className = 'speed-btn px-2 py-1 rounded-lg bg-sky-500/25 text-sky-300 font-semibold transition';
+          });
+        });
+
+        // Layer Toggle Pills
+        function bindToggle(id, prop) {
+          const el = document.getElementById(id);
+          el.addEventListener('click', () => {
+            state[prop] = !state[prop];
+            el.classList.toggle('active', state[prop]);
+            el.classList.toggle('inactive', !state[prop]);
+            updateSimulationData(state.year);
+          });
+        }
+        bindToggle('toggle-thermal', 'showThermal');
+        bindToggle('toggle-ice', 'showIce');
+        bindToggle('toggle-haze', 'showHaze');
+        bindToggle('toggle-hotspots', 'showHotspots');
+        bindToggle('toggle-rotate', 'autoRotate');
+
+        // Mobile HUD Toggle
+        let hudOpen = false;
+        ui.hudToggleBtn.addEventListener('click', () => {
+          hudOpen = !hudOpen;
+          if (hudOpen) {
+            ui.telemetryPanel.classList.remove('translate-x-[120%]');
+            ui.telemetryPanel.classList.add('translate-x-0');
+          } else {
+            ui.telemetryPanel.classList.add('translate-x-[120%]');
+            ui.telemetryPanel.classList.remove('translate-x-0');
+          }
+        });
+      }
+
+      function syncPlayIcon() {
+        ui.iconPlay.classList.toggle('hidden', state.playing);
+        ui.iconPause.classList.toggle('hidden', !state.playing);
+      }
+
+      // =========================================================================
+      // 10. MAIN 60 FPS ANIMATION LOOP
+      // =========================================================================
+      let lastTime = performance.now();
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+
+        const dt = Math.min((now - lastTime) / 1000, 0.1);
+        lastTime = now;
+
+        // Advance simulation timeline
+        if (state.playing) {
+          state.year += dt * 4.5 * state.speed;
+          if (state.year >= 2026) {
+            state.year = 2026;
+            state.playing = false;
+            syncPlayIcon();
+          }
+          updateSimulationData(state.year);
+        }
+
+        // Smooth globe & cloud rotation
+        if (earthGroup && state.autoRotate) {
+          earthGroup.rotation.y += dt * 0.12;
+        }
+        if (cloudMesh) {
+          cloudMesh.rotation.y += dt * 0.03;
+        }
+        if (co2Particles) {
+          co2Particles.rotation.y -= dt * 0.04;
+          co2Particles.rotation.x += dt * 0.015;
+        }
+
+        if (earthUniforms) {
+          earthUniforms.uTime.value = now * 0.001;
+        }
+
+        // Pulse active hotspot rings
+        const pulse = (now * 0.0025) % 1.0;
+        const visibleDots = [];
+        for (const h of hotspotMeshes) {
+          if (h.group.visible) {
+            const s = 1.0 + pulse * 1.4;
+            h.ring.scale.set(s, s, 1);
+            h.ring.material.opacity = (1.0 - pulse) * 0.85;
+            visibleDots.push(h.dot);
+          }
+        }
+
+        // Raycast for hotspot hover tooltips
+        if (visibleDots.length > 0) {
+          raycaster.setFromCamera(pointer, camera);
+          const hits = raycaster.intersectObjects(visibleDots, false);
+          if (hits.length > 0) {
+            const hData = hits[0].object.userData.hotspot;
+            if (hoveredHotspot !== hData.id) {
+              hoveredHotspot = hData.id;
+              ui.tooltipTitle.textContent = hData.title;
+              ui.tooltipDesc.textContent = hData.desc;
+              ui.tooltipEra.textContent = `Active since ${hData.startYear}`;
+            }
+            ui.tooltip.classList.add('visible');
+          } else {
+            hoveredHotspot = null;
+            ui.tooltip.classList.remove('visible');
+          }
+        } else {
+          ui.tooltip.classList.remove('visible');
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+      }
+
+      // Start everything on window load
+      window.onload = function () {
+        initThree();
+        setupControls();
+        updateSimulationData(state.year);
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
